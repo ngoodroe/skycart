@@ -63,44 +63,97 @@ def test_head_of_household_is_themselves_when_marked_or_no_spouse(fake_api):
     assert skycart.get_head_of_household("280") == (True, "280", None)
 
 
-def test_lookup_person_searches_deeper_only_when_turned_on(fake_api, capsys):
+def test_search_person_searches_deeper_only_when_turned_on(fake_api, capsys):
     fake = fake_api([make_response(200, {"value": []}), make_response(200, {"value": []})])
 
-    skycart.lookup_person("Nobody")
+    skycart.search_person("Nobody")
     assert len(fake.calls) == 2  # normal search, then the deeper one
 
     fake = fake_api([make_response(200, {"value": []})])
-    skycart.lookup_person("Nobody", include_non_constituents=False)
+    skycart.search_person("Nobody", include_non_constituents=False)
     assert len(fake.calls) == 1  # no deeper search
-    assert "No results found!" in capsys.readouterr().out
+    assert "0 result(s) for 'Nobody'" in capsys.readouterr().out
 
 
-def test_lookup_person_points_out_alumni(fake_api, capsys):
-    fake_api([make_response(200, {"value": [
-        {"name": "Paul J. Hogg 1997", "lookup_id": "123"},
-        {"name": "Paul Hogg", "lookup_id": "456"},
-    ]})])
+def test_search_person_adds_head_of_household_for_one_match(fake_api, capsys):
+    fake_api([
+        make_response(200, {"value": [{"id": "280", "name": "Jane Holloway", "lookup_id": "123"}]}),
+        make_response(200, {"value": [{"is_spouse": True, "is_constituent_head_of_household": False,
+                                       "relation_id": "281", "name": "Sam Holloway"}]}),
+    ])
 
-    skycart.lookup_person("Paul Hogg")
+    people = skycart.search_person("Jane Holloway")
 
-    out = capsys.readouterr().out
-    assert "Paul J. Hogg 1997: 123 - Alumni class of 1997" in out
-    assert "Paul Hogg: 456\n" in out
+    assert people[0]["head_of_household"] == {
+        "is_head_of_household": False, "id": "281", "name": "Sam Holloway",
+    }
+    assert "'lookup_id': '123'" in capsys.readouterr().out  # it was pprinted
 
 
 # --- saved queries --------------------------------------------------------
 
 
-def test_list_queries_follows_offset_paging_and_skips_unrunnable(fake_api):
+@pytest.fixture(autouse=True)
+def save_query_lists_in_a_temp_folder(monkeypatch, tmp_path):
+    """list_queries() saves its results next to tokens.json. Point that at a
+    throwaway folder, so each test starts fresh and your real one is untouched."""
+    monkeypatch.setenv("SKYCART_TOKEN_CACHE", str(tmp_path / "tokens.json"))
+
+
+def test_list_queries_pages_sorts_and_skips_unrunnable(fake_api):
     fake = fake_api([
-        make_response(200, {"count": 3, "queries": [{"id": 2, "name": "b"}, {"id": 1, "name": "A"}]}),
-        make_response(200, {"count": 3, "queries": [{"id": 3, "name": "c", "can_execute": False}]}),
+        make_response(200, {"count": 4, "queries": [
+            {"id": 1, "name": "b", "category": "Gifts"}, {"id": 2, "name": "A", "category": "Gifts"},
+        ]}),
+        make_response(200, {"count": 4, "queries": [
+            {"id": 3, "name": "z", "category": "Events"}, {"id": 4, "name": "c", "can_execute": False},
+        ]}),
     ])
 
     result = skycart.list_queries()
 
-    assert [q["id"] for q in result] == [1, 2]  # sorted by name, #3 not runnable
+    # Sorted by category, then name; #4 can't be run so it's left out.
+    assert [q["id"] for q in result] == [3, 2, 1]
     assert fake.calls[1]["params"]["offset"] == 2
+
+
+def test_list_queries_remembers_until_refresh(fake_api):
+    fake = fake_api([
+        make_response(200, {"count": 1, "queries": [{"id": 1, "name": "a"}]}),
+        make_response(200, {"count": 1, "queries": [{"id": 1, "name": "a"}]}),
+    ])
+
+    skycart.list_queries()
+    skycart.list_queries()
+    assert len(fake.calls) == 1  # second call used the saved list
+
+    skycart.list_queries(refresh=True)
+    assert len(fake.calls) == 2
+
+
+def test_list_queries_asks_again_once_the_saved_list_is_too_old(fake_api, monkeypatch):
+    fake = fake_api([
+        make_response(200, {"count": 1, "queries": [{"id": 1, "name": "a"}]}),
+        make_response(200, {"count": 1, "queries": [{"id": 1, "name": "a"}]}),
+    ])
+
+    skycart.list_queries()
+    # Pretend 61 minutes have passed.
+    later = queries.time.time() + 61 * 60
+    monkeypatch.setattr(queries.time, "time", lambda: later)
+    skycart.list_queries()
+
+    assert len(fake.calls) == 2
+
+
+def test_find_queries_matches_every_word_in_name_or_category(monkeypatch):
+    monkeypatch.setattr(queries, "list_queries", lambda my_queries_only=False: [
+        {"id": 1, "name": "2026 Spring Trip List", "category": "Travel"},
+        {"id": 2, "name": "Trip Donors", "category": "Gifts"},
+    ])
+
+    assert [q["id"] for q in skycart.find_queries("trip 2026")] == [1]
+    assert [q["id"] for q in skycart.find_queries("gifts trip")] == [2]
 
 
 def test_query_starts_waits_downloads_and_parses(fake_api, monkeypatch):
@@ -145,10 +198,10 @@ def test_save_query_writes_the_file(monkeypatch, tmp_path):
 
 
 def test_pick_query_filters_then_picks(monkeypatch):
-    monkeypatch.setattr(queries, "list_queries", lambda my_queries_only: [
+    monkeypatch.setattr(queries, "list_queries", lambda my_queries_only=False: [
         {"id": 1, "name": "Athletic Gifts"}, {"id": 2, "name": "Trip List"},
     ])
-    answers = iter(["trip", "1"])  # filter to "Trip List", then pick #1 of that
+    answers = iter(["trip", "1"])  # search for "trip", then pick #1 of those
     monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
 
     assert skycart.pick_query()["id"] == 2

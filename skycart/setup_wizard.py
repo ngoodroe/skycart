@@ -26,6 +26,7 @@ from pathlib import Path
 from . import config
 
 DEFAULT_REDIRECT_URI = "http://localhost:8765/callback"
+APPS_PAGE = "https://developer.blackbaud.com/skyapi/apps"
 
 
 def _ask(prompt: str, secret: bool = False) -> str:
@@ -49,9 +50,8 @@ def setup(env_path=None) -> Path:
     path = Path(env_path).expanduser() if env_path else config.user_env_path()
 
     print("Skycart setup: let's save your Blackbaud SKY API credentials.")
-    print("You'll find them on your app's page in the developer dashboard:")
-    print("  https://developer.blackbaud.com/skyapi/apps")
-    print("(The subscription key is under 'My subscriptions'.)\n")
+    print("You need 3 values from Blackbaud's developer site. This walks you")
+    print("through where each one is. Keep that site open in another tab.\n")
 
     if path.exists():
         replace = input(f"{path} already exists. Replace it? (y/N): ").strip().lower()
@@ -59,9 +59,26 @@ def setup(env_path=None) -> Path:
             print("OK, nothing changed.")
             return path
 
-    client_id = _ask("Client ID: ")
-    client_secret = _ask("Client secret (hidden as you type): ", secret=True)
-    subscription_key = _ask("Subscription key (hidden as you type): ", secret=True)
+    print("STEP 1 of 3: Client ID and Client secret")
+    print(f"  1. Go to {APPS_PAGE} and sign in.")
+    print("  2. Click your application. (No application yet? Create one there first.)")
+    print("  3. The Client ID and Client secret are both on your application's page.")
+    print("     The secret may be hidden until you click to show it.\n")
+    client_id = _ask("Paste your Client ID: ")
+    client_secret = _ask("Paste your Client secret (it stays hidden as you paste): ", secret=True)
+
+    print("\nSTEP 2 of 3: Subscription key")
+    print("  This one is NOT on your application's page. It belongs to your")
+    print("  developer account:")
+    print("  1. Open your developer account menu and go to My subscriptions.")
+    print("  2. Copy the Primary access key.\n")
+    subscription_key = _ask("Paste your Primary access key (it stays hidden): ", secret=True)
+
+    print("\nSTEP 3 of 3: Redirect URI")
+    print("  This is where Blackbaud sends you back after you log in. It must be")
+    print("  listed, exactly, under Redirect URIs on your application's page.")
+    print(f"  If you're not sure, use the default and add {DEFAULT_REDIRECT_URI}")
+    print("  to your application.\n")
     redirect_uri = input(
         f"Redirect URI (press Enter for {DEFAULT_REDIRECT_URI}): "
     ).strip() or DEFAULT_REDIRECT_URI
@@ -86,5 +103,10 @@ def setup(env_path=None) -> Path:
     os.environ.update(values)
 
     print(f"\nSaved to {path}")
+    print("(The folder starts with a dot, so it's hidden. On a Mac, press")
+    print(" Cmd + Shift + . in Finder to see it.)\n")
     print("Next step: skycart.login()  (or `python -m skycart login` in a terminal)")
+    print("If login works but you get errors getting data, your organization's")
+    print("Raiser's Edge admin may need to connect your application first, in")
+    print("Control panel > Applications.")
     return path

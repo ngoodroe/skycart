@@ -5,6 +5,7 @@ package name:
     python -m skycart login [--paste]     log in; --paste for Docker/remote servers
     python -m skycart setup               save your Blackbaud credentials to a .env
     python -m skycart queries [--mine]    list the saved queries you can run
+    python -m skycart queries trip        ...just the ones with "trip" in the name
     python -m skycart query               pick a query from a menu and save it as a CSV
     python -m skycart query 80140 --out gifts.csv
                                           run query 80140 and save it, no questions
@@ -20,7 +21,7 @@ import argparse
 import sys
 
 from .auth import login
-from .queries import list_queries, pick_query, print_query_table, save_query
+from .queries import pick_query, save_query, show_queries
 from .setup_wizard import setup
 
 
@@ -37,6 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("setup", help="save your Blackbaud credentials to a .env file")
 
     queries_command = commands.add_parser("queries", help="list the saved queries you can run")
+    queries_command.add_argument("search", nargs="?", help="only show queries with these words in the name or category")
     queries_command.add_argument("--mine", action="store_true", help="only queries you created")
 
     query_command = commands.add_parser("query", help="run a saved query and save it as a CSV")
@@ -62,7 +64,7 @@ def main(argv: list) -> None:
         setup()
 
     elif args.command == "queries":
-        print_query_table(list_queries(my_queries_only=args.mine))
+        show_queries(args.search or "", my_queries_only=args.mine)
 
     elif args.command == "query":
         query_id = args.query_id

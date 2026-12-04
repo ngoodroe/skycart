@@ -21,11 +21,12 @@ from .endpoints import (
     get_prospect_status,
     get_prospect_statuses,
     get_relationships,
-    lookup_person,
     search_constituents,
+    search_person,
 )
 from .queries import (
     browse_queries,
+    find_queries,
     get_query_job,
     list_queries,
     pick_query,
@@ -33,12 +34,13 @@ from .queries import (
     query_to_dataframe,
     run_query_csv,
     save_query,
+    show_queries,
     start_query,
     wait_for_query_job,
 )
 from .setup_wizard import setup
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     # setting up and logging in
@@ -55,13 +57,15 @@ __all__ = [
     # named endpoint helpers
     "get_constituent",
     "search_constituents",
-    "lookup_person",
+    "search_person",
     "get_relationships",
     "get_head_of_household",
     "get_prospect_status",
     "get_prospect_statuses",
     "get_fundraiser_assignments",
     # saved queries
+    "show_queries",
+    "find_queries",
     "list_queries",
     "pick_query",
     "browse_queries",

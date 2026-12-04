@@ -50,12 +50,14 @@ organization's Blackbaud admin) create at the
 2. Register a **redirect URI** of `http://localhost:8765/callback`. This must
    match exactly, including the port. See `BB_REDIRECT_URI` below if you need
    a different port.
-3. From that app, note down:
+3. On your application's page, note down:
    - **Client ID**
-   - **Client secret**
-   - **Subscription key**. This is separate from the client ID and secret.
-     It's tied to your Blackbaud developer account, not the individual app.
-     Find it under *My subscriptions*.
+   - **Client secret** (you may need to click to show it)
+4. Then get your **subscription key**. This one is *not* on your application's
+   page. It belongs to your developer account: open your developer account
+   menu, go to **My subscriptions**, and copy the **Primary access key**.
+
+`skycart.setup()` (next section) walks you through these same steps.
 
 Your app also has to be connected to your organization's environment before it
 can read real data. In RE NXT, an admin does this under *Control panel →
@@ -168,7 +170,7 @@ Nested fields are flattened into columns. For example, `address.city`.
 | --- | --- |
 | `skycart.get_constituent(id)` | One constituent record |
 | `skycart.search_constituents(text)` | Search by name, email, or lookup ID. Add `include_non_constituents=True` to search non-constituent records too |
-| `skycart.lookup_person(text)` | Search and print a friendly summary: head of household if there's one match, alumni class years if there are several. If nothing matches, it searches non-constituents (turn that off with `include_non_constituents=False`) |
+| `skycart.search_person(text)` | Search and print the results so they're easy to read. With one match, adds their head of household. If nothing matches, it searches non-constituents (turn that off with `include_non_constituents=False`) |
 | `skycart.get_relationships(id)` | Everyone a constituent is related to |
 | `skycart.get_head_of_household(id)` | `(is_hoh, hoh_id, hoh_name)`: who heads this constituent's household |
 | `skycart.get_prospect_status(id)` | Current prospect status and **days in status** |
@@ -191,18 +193,30 @@ There's a runnable version in
 
 ### Finding people
 
-`lookup_person()` is for poking around in a notebook. It prints what it finds:
+`search_person()` is for poking around in a notebook. It prints what
+Blackbaud sends back, laid out so it's easy to read:
 
 ```python
-skycart.lookup_person("Mary Branno")
-# I found Mary Branno
-#  Their bio_id: 12345
-# Is Mary Branno the head of household? No
-# Their head of household is John Branno (ID: 199920)
+people = skycart.search_person("Mary Branno")
+# 1 result(s) for 'Mary Branno':
+# [{'id': '199919',
+#   'name': 'Mary Branno',
+#   'lookup_id': '12345',
+#   ...
+#   'head_of_household': {'is_head_of_household': False,
+#                         'id': '199920',
+#                         'name': 'John Branno'}}]
 ```
 
-It also returns the matching records, so you can keep working with them. When
-you just want the data without the printing, use the pieces it's built from:
+- With exactly one match, it adds `head_of_household` to their record.
+- If nothing matches, it searches non-constituents too. Turn that off with
+  `include_non_constituents=False`.
+- It returns the same list it prints, so you can keep going:
+  `people[0]["id"]`. Saving it to a variable, like `people = ...`, also stops
+  Jupyter from showing it twice.
+
+When you just want the data, without the printing, use the pieces it's built
+from:
 
 ```python
 people = skycart.search_constituents("Branno", include_non_constituents=True)
@@ -212,18 +226,50 @@ if not is_hoh:
     print(f"Head of household: {hoh_name} ({hoh_id})")
 ```
 
+Use the `"id"` field (the system record ID) for these, not `"lookup_id"`.
+
 ### Saved queries
 
-Run any saved Raiser's Edge NXT query you have permission to run:
+First, see what you can run:
 
 ```python
-skycart.list_queries()                      # what you can run (my_queries_only=True for yours)
+skycart.show_queries()                      # a table of every query, grouped by category
+skycart.show_queries("trip")                # only ones with "trip" in the name or category
+skycart.show_queries(my_queries_only=True)  # only the ones you made
+```
+
+```
+4 queries
+┏━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┳━━━━━━━┓
+┃ Category   ┃ Name                 ┃ Records ┃ Last run   ┃ Made by       ┃    ID ┃
+┡━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━━╇━━━━━━━┩
+│ Athletics  │ Athletic Donors FY27 │     340 │ 2026-10-01 │ JSmith        │ 80141 │
+│            │ Athletic Gifts       │   2,621 │ 2026-11-19 │ JSmith        │ 80140 │
+├────────────┼──────────────────────┼─────────┼────────────┼───────────────┼───────┤
+│ NG Queries │ 10-8 PM Trip List    │   1,277 │ 2025-10-08 │ NathanGoodroe │ 78526 │
+│            │ 26 Ask >5k 0 giving  │     109 │ 2026-02-11 │ NathanGoodroe │ 79292 │
+└────────────┴──────────────────────┴─────────┴────────────┴───────────────┴───────┘
+```
+
+The first time takes a moment, since Skycart has to ask Blackbaud for the
+list. It then saves the list (in `~/.skycart`, next to your login) and reuses
+it for the next hour, even if you restart your notebook, so looking again is
+instant. If you've changed queries in Raiser's Edge in the meantime, use
+`skycart.list_queries(refresh=True)` to fetch the list again.
+
+Then run one by its ID:
+
+```python
 skycart.query_to_dataframe(80140)           # run one -> pandas DataFrame
 skycart.save_query(80140, "gifts.csv")      # run one -> CSV file
 skycart.query(80140)                        # run one -> list of dicts, no pandas needed
 ```
 
-Or pick from a menu. Type a number to choose, or words to filter by name:
+`skycart.list_queries()` gives you the query list as data instead of a table,
+for when you want to work with it in code.
+
+Or pick from a menu. It asks what you're looking for first, then shows the
+matches with numbers. Type a number to pick one:
 
 ```python
 df = skycart.browse_queries()   # pick, run, optionally save a CSV, get a DataFrame
@@ -255,6 +301,7 @@ skycart.queries.SHOW_PROGRESS = False
 
 ```bash
 python -m skycart queries                        # list them
+python -m skycart queries trip                   # list the ones matching "trip"
 python -m skycart query                          # pick one from a menu, save as CSV
 python -m skycart query 80140 --out gifts.csv    # no questions asked
 ```

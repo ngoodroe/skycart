@@ -7,6 +7,8 @@ templates: when you find an endpoint you want in Blackbaud's API reference
 change the path, and add it to __init__.py.
 """
 
+from pprint import pprint
+
 from . import client
 from .client import SkyAPIError
 
@@ -83,58 +85,45 @@ def get_head_of_household(constituent_id: str):
     return True, constituent_id, None
 
 
-def _class_year(name: str) -> str | None:
-    """Alumni names in RE end with their class year, like "Paul J. Hogg 1997".
-    Return that year, or None if the name doesn't end in 4 digits."""
-    name = name or ""
-    if len(name) >= 4 and name[-4:].isdigit():
-        return name[-4:]
-    return None
+def search_person(search_text: str, include_non_constituents: bool = True) -> list:
+    """Search for someone and print what Blackbaud sends back, laid out so
+    it's easy to read. Made for poking around in a notebook:
 
+        people = skycart.search_person("Mary Branno")
 
-def lookup_person(search_text: str, include_non_constituents: bool = True) -> list:
-    """Search for someone and print a friendly summary -- the interactive
-    version of search_constituents(), made for poking around in a notebook.
+    - If nothing matches, it searches again including non-constituent
+      records. Pass include_non_constituents=False to skip that.
+    - If exactly one person matches, it also works out their head of
+      household and adds it to their record as "head_of_household".
 
-    - Exactly one match: prints their name, lookup ID, and head of household.
-    - Several matches: prints each one, pointing out alumni and their class year.
-    - No matches: if include_non_constituents is True (the default), searches
-      again including non-constituent records. Pass False to skip that.
-
-    It also returns the list of matching records, so you can keep using them:
-
-        people = skycart.lookup_person("Mary Branno")
-        people = skycart.lookup_person("Mary Branno", include_non_constituents=False)
+    It returns the same list it prints, so you can keep working with it,
+    like people[0]["id"]. (Saving it to a variable, like `people = ...` above,
+    also stops Jupyter from showing the results a second time.)
     """
     results = search_constituents(search_text)
 
     if len(results) == 0 and include_non_constituents:
-        print("I couldn't find anyone with a name like that. Let me try searching deeper.")
+        print("No constituents matched. Searching non-constituents too...")
         results = search_constituents(search_text, include_non_constituents=True)
 
-    if len(results) == 0:
-        print("No results found!")
-
-    elif len(results) == 1:
+    # With exactly one match, add who their head of household is.
+    if len(results) == 1:
         person = results[0]
-        print(f"I found {person.get('name')} \n Their bio_id: {person.get('lookup_id')}")
         try:
-            is_hoh, hoh_id, hoh_name = get_head_of_household(person.get("id"))
-        except SkyAPIError as error:
-            # Non-constituent records may not have relationships to look up.
-            print(f"(Couldn't check their head of household: {error.status_code})")
-        else:
-            print(f"Is {person.get('name')} the head of household? {'Yes' if is_hoh else 'No'}")
-            if not is_hoh:
-                print(f"Their head of household is {hoh_name} (ID: {hoh_id})")
+            is_hoh, hoh_id, hoh_name = get_head_of_household(person["id"])
+            person["head_of_household"] = {
+                "is_head_of_household": is_hoh,
+                "id": hoh_id,
+                "name": hoh_name or person.get("name"),  # None means it's them
+            }
+        except SkyAPIError:
+            # Some records (non-constituents, for example) have no
+            # relationships to look up. Just leave head_of_household off.
+            pass
 
-    else:
-        print(f"There were {len(results)} results. Here they are: \n")
-        for each in results:
-            name = each.get("name") or ""
-            year = _class_year(name)
-            print(f"{name}: {each.get('lookup_id')}{f' - Alumni class of {year}' if year else ''}")
-
+    print(f"{len(results)} result(s) for '{search_text}':")
+    # sort_dicts=False keeps the fields in the order Blackbaud sent them.
+    pprint(results, sort_dicts=False)
     return results
 
 
