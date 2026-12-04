@@ -87,7 +87,19 @@ def test_search_person_adds_head_of_household_for_one_match(fake_api, capsys):
     assert people[0]["head_of_household"] == {
         "is_head_of_household": False, "id": "281", "name": "Sam Holloway",
     }
-    assert "'lookup_id': '123'" in capsys.readouterr().out  # it was pprinted
+    # Only the one-line summary is printed -- the results are shown once, by
+    # displaying what's returned, not printed a second time.
+    assert capsys.readouterr().out == "1 result(s) for 'Jane Holloway'\n"
+    assert "'lookup_id': '123'" in repr(people)  # displays laid out like pprint
+
+
+def test_pretty_list_is_a_normal_list_that_displays_readably(monkeypatch):
+    monkeypatch.setattr(skycart.client, "MAX_ITEMS_SHOWN", 2)
+    records = skycart.client.PrettyList([{"id": "1"}, {"id": "2"}, {"id": "3"}])
+
+    assert records == [{"id": "1"}, {"id": "2"}, {"id": "3"}]  # still plain data
+    assert "showing the first 2 of 3" in repr(records)
+    assert "'id': '3'" not in repr(records)
 
 
 # --- saved queries --------------------------------------------------------
@@ -115,6 +127,29 @@ def test_list_queries_pages_sorts_and_skips_unrunnable(fake_api):
     # Sorted by category, then name; #4 can't be run so it's left out.
     assert [q["id"] for q in result] == [3, 2, 1]
     assert fake.calls[1]["params"]["offset"] == 2
+    # Just your own queries unless you ask for all of them.
+    assert fake.calls[0]["params"]["my_queries_only"] == "true"
+
+
+def test_all_queries_asks_blackbaud_for_everyones(fake_api):
+    fake = fake_api([make_response(200, {"count": 0, "queries": []})])
+
+    skycart.list_queries(all_queries=True)
+
+    assert fake.calls[0]["params"]["my_queries_only"] == "false"
+
+
+def test_query_list_displays_as_a_table():
+    query_list = queries.QueryList([
+        {"id": 78526, "name": "10-8 PM Trip List", "category": "NG Queries", "num_records": 1277},
+    ])
+
+    shown = repr(query_list)
+
+    assert "1 query" in shown
+    assert "10-8 PM Trip List" in shown
+    assert "1,277" in shown
+    assert query_list[0]["id"] == 78526  # still plain data underneath
 
 
 def test_list_queries_remembers_until_refresh(fake_api):
@@ -147,7 +182,7 @@ def test_list_queries_asks_again_once_the_saved_list_is_too_old(fake_api, monkey
 
 
 def test_find_queries_matches_every_word_in_name_or_category(monkeypatch):
-    monkeypatch.setattr(queries, "list_queries", lambda my_queries_only=False: [
+    monkeypatch.setattr(queries, "list_queries", lambda all_queries=False: [
         {"id": 1, "name": "2026 Spring Trip List", "category": "Travel"},
         {"id": 2, "name": "Trip Donors", "category": "Gifts"},
     ])
@@ -198,7 +233,7 @@ def test_save_query_writes_the_file(monkeypatch, tmp_path):
 
 
 def test_pick_query_filters_then_picks(monkeypatch):
-    monkeypatch.setattr(queries, "list_queries", lambda my_queries_only=False: [
+    monkeypatch.setattr(queries, "list_queries", lambda all_queries=False: [
         {"id": 1, "name": "Athletic Gifts"}, {"id": 2, "name": "Trip List"},
     ])
     answers = iter(["trip", "1"])  # search for "trip", then pick #1 of those

@@ -170,7 +170,7 @@ Nested fields are flattened into columns. For example, `address.city`.
 | --- | --- |
 | `skycart.get_constituent(id)` | One constituent record |
 | `skycart.search_constituents(text)` | Search by name, email, or lookup ID. Add `include_non_constituents=True` to search non-constituent records too |
-| `skycart.search_person(text)` | Search and print the results so they're easy to read. With one match, adds their head of household. If nothing matches, it searches non-constituents (turn that off with `include_non_constituents=False`) |
+| `skycart.search_person(text)` | Search, with results laid out so they're easy to read. With one match, adds their head of household. If nothing matches, it searches non-constituents (turn that off with `include_non_constituents=False`) |
 | `skycart.get_relationships(id)` | Everyone a constituent is related to |
 | `skycart.get_head_of_household(id)` | `(is_hoh, hoh_id, hoh_name)`: who heads this constituent's household |
 | `skycart.get_prospect_status(id)` | Current prospect status and **days in status** |
@@ -193,30 +193,28 @@ There's a runnable version in
 
 ### Finding people
 
-`search_person()` is for poking around in a notebook. It prints what
-Blackbaud sends back, laid out so it's easy to read:
+`search_person()` is for poking around in a notebook:
 
 ```python
-people = skycart.search_person("Mary Branno")
-# 1 result(s) for 'Mary Branno':
-# [{'id': '199919',
-#   'name': 'Mary Branno',
-#   'lookup_id': '12345',
-#   ...
-#   'head_of_household': {'is_head_of_household': False,
-#                         'id': '199920',
-#                         'name': 'John Branno'}}]
+skycart.search_person("Mary Branno")
+```
+```
+1 result(s) for 'Mary Branno'
+[{'id': '199919',
+  'name': 'Mary Branno',
+  'lookup_id': '12345',
+  ...
+  'head_of_household': {'is_head_of_household': False, 'id': '199920', 'name': 'John Branno'}}]
 ```
 
 - With exactly one match, it adds `head_of_household` to their record.
 - If nothing matches, it searches non-constituents too. Turn that off with
   `include_non_constituents=False`.
-- It returns the same list it prints, so you can keep going:
-  `people[0]["id"]`. Saving it to a variable, like `people = ...`, also stops
-  Jupyter from showing it twice.
+- To keep working with the results, save them to a variable:
+  `people = skycart.search_person("Mary Branno")`. Then `people` on its own
+  line shows them again, and `people[0]["id"]` gets the first person's ID.
 
-When you just want the data, without the printing, use the pieces it's built
-from:
+The pieces it's built from work on their own too:
 
 ```python
 people = skycart.search_constituents("Branno", include_non_constituents=True)
@@ -228,14 +226,25 @@ if not is_hoh:
 
 Use the `"id"` field (the system record ID) for these, not `"lookup_id"`.
 
+### Readable results, still plain data
+
+Functions that return a list of records (`search_person`, `search_constituents`,
+`get_all`, `query`, and the rest) return a list that *displays* itself laid
+out like `pprint`. A very long list only shows its first 50 records, with a
+note saying how many there are in total.
+
+It's still an ordinary Python list underneath: loop over it, use `len()` and
+`[0]`, save it as JSON, or turn it into a table with `skycart.to_dataframe()`.
+Only what you *see* is different, not what's in it.
+
 ### Saved queries
 
 First, see what you can run:
 
 ```python
-skycart.show_queries()                      # a table of every query, grouped by category
-skycart.show_queries("trip")                # only ones with "trip" in the name or category
-skycart.show_queries(my_queries_only=True)  # only the ones you made
+skycart.show_queries()                    # the queries you made, grouped by category
+skycart.show_queries("trip")              # only ones with "trip" in the name or category
+skycart.show_queries(all_queries=True)    # everyone's queries, not just yours
 ```
 
 ```
@@ -251,6 +260,13 @@ skycart.show_queries(my_queries_only=True)  # only the ones you made
 └────────────┴──────────────────────┴─────────┴────────────┴───────────────┴───────┘
 ```
 
+Tables show up to 100 rows; search to narrow down a longer list.
+
+**Your queries or everyone's:** by default you see only the queries you made.
+Your organization may have many thousands in all, which take a few minutes to
+load the first time. Add `all_queries=True` to any of the query-list
+functions when you need them.
+
 The first time takes a moment, since Skycart has to ask Blackbaud for the
 list. It then saves the list (in `~/.skycart`, next to your login) and reuses
 it for the next hour, even if you restart your notebook, so looking again is
@@ -265,8 +281,9 @@ skycart.save_query(80140, "gifts.csv")      # run one -> CSV file
 skycart.query(80140)                        # run one -> list of dicts, no pandas needed
 ```
 
-`skycart.list_queries()` gives you the query list as data instead of a table,
-for when you want to work with it in code.
+`skycart.list_queries()` gives you the same list as data, for working with it
+in code. It still displays as a table, and `skycart.to_dataframe()` turns it
+into a DataFrame with every field.
 
 Or pick from a menu. It asks what you're looking for first, then shows the
 matches with numbers. Type a number to pick one:
@@ -300,8 +317,9 @@ skycart.queries.SHOW_PROGRESS = False
 ### From a terminal, or on a schedule
 
 ```bash
-python -m skycart queries                        # list them
+python -m skycart queries                        # list the ones you made
 python -m skycart queries trip                   # list the ones matching "trip"
+python -m skycart queries --all                  # everyone's queries
 python -m skycart query                          # pick one from a menu, save as CSV
 python -m skycart query 80140 --out gifts.csv    # no questions asked
 ```
@@ -342,7 +360,9 @@ Things to know for scheduled jobs:
 
 Blackbaud limits how fast you can call the API. If you go over, Skycart waits
 the amount of time Blackbaud asks for and tries again, so a loop over a few
-hundred constituents just runs a little slower instead of crashing. Keep an
+hundred constituents just runs a little slower instead of crashing. It prints
+`Blackbaud says we're going too fast. Waiting ... seconds` when that happens,
+so a pause doesn't look like a freeze. Keep an
 eye on your daily quota for big loops.
 
 ## 6. Add your own endpoint helpers

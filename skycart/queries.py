@@ -18,8 +18,9 @@ Most of the time you won't call those yourself. These do all three for you:
 
 And to see what you can run:
 
-    skycart.show_queries()        # a readable table, grouped by category
+    skycart.show_queries()        # your queries, as a readable table
     skycart.show_queries("trip")  # just the ones with "trip" in the name
+    skycart.show_queries(all_queries=True)   # everyone's, not just yours
     skycart.list_queries()        # the same queries as data (a list of dicts)
     skycart.pick_query()          # a searchable menu; returns the one you pick
     skycart.browse_queries()      # pick one, run it, get a DataFrame back
@@ -37,6 +38,7 @@ someone who doesn't need it.
 import csv
 import io
 import json
+import shutil
 import time
 from datetime import datetime
 from pathlib import Path
@@ -73,9 +75,9 @@ SHOW_PROGRESS = True
 # allows at most 200 (and sends 50 if you don't ask).
 QUERY_LIST_PAGE_SIZE = 200
 
-# The menu shows at most this many queries at once, so the table stays
-# readable. Searching narrows the list down.
-MAX_ROWS_SHOWN = 50
+# Query tables show at most this many rows at once, so they stay readable.
+# Searching narrows the list down.
+MAX_ROWS_SHOWN = 100
 
 # list_queries() saves the list of queries to a file, and reuses it for this
 # many minutes instead of asking Blackbaud again. Set it to 0 to always ask.
@@ -100,8 +102,21 @@ def _say(message: str) -> None:
 # --- Finding queries -------------------------------------------------------
 
 
-def list_queries(my_queries_only: bool = False, refresh: bool = False) -> list:
-    """Every saved query you're allowed to run, as data. Each one looks like:
+class QueryList(list):
+    """A normal list of query records that displays itself as a table.
+
+    Same idea as client.PrettyList: Python calls __repr__ whenever it shows
+    an object (Jupyter's display, print(), the terminal), so writing our own
+    turns 30-field records into one readable row each. The data inside is
+    untouched -- q[0]["id"], len(q), loops, and to_dataframe(q) all work.
+    """
+
+    def __repr__(self):
+        return query_table_text(self, numbered=False)
+
+
+def list_queries(all_queries: bool = False, refresh: bool = False) -> QueryList:
+    """The saved queries you can run, as data. Each one looks like:
 
         {
           "id": 78526,
@@ -111,13 +126,15 @@ def list_queries(my_queries_only: bool = False, refresh: bool = False) -> list:
           "num_records": 1277,
           "date_last_run": "2025-10-08T00:00:00",
           "added_by": "NathanGoodroe",
-          ...
+          ...about 30 fields in all
         }
 
-    Each record has about 30 fields, so printing the whole list is hard to
-    read. To LOOK at your queries, use show_queries() instead.
+    By default, only the queries YOU made. Pass all_queries=True for every
+    query in your organization you're allowed to run -- that can be many
+    thousands, and the first load takes a while.
 
-    Pass my_queries_only=True for just the ones you created.
+    The result displays as a table, so `skycart.list_queries()` on the last
+    line of a cell shows something readable.
 
     The list is saved to a file and reused for QUERY_LIST_SAVE_MINUTES (60),
     so asking again is instant -- even after restarting your notebook. If
@@ -130,9 +147,9 @@ def list_queries(my_queries_only: bool = False, refresh: bool = False) -> list:
     with `offset` ourselves until we have them all.
     """
     if not refresh:
-        saved = _load_saved_query_list(my_queries_only)
+        saved = _load_saved_query_list(all_queries)
         if saved is not None:
-            return saved
+            return QueryList(saved)
 
     queries = []
     while True:
@@ -141,7 +158,8 @@ def list_queries(my_queries_only: bool = False, refresh: bool = False) -> list:
             params={
                 "product": PRODUCT,
                 "module": MODULE,
-                "my_queries_only": str(my_queries_only).lower(),
+                # Blackbaud's switch is the opposite way round from ours.
+                "my_queries_only": "false" if all_queries else "true",
                 "limit": QUERY_LIST_PAGE_SIZE,
                 "offset": len(queries),
             },
@@ -154,37 +172,37 @@ def list_queries(my_queries_only: bool = False, refresh: bool = False) -> list:
         # surprise from the API can never make this loop forever).
         if len(queries) >= total or not page_of_queries:
             break
-        _say(f"Loading queries... {len(queries)} of {total}")
+        _say(f"Loading queries... {len(queries):,} of {total:,}")
 
     # Only keep queries you can actually run. Sort them by category, then by
     # name, so they're grouped the same way as the folders in Raiser's Edge.
     runnable = [q for q in queries if q.get("can_execute", True)]
     runnable.sort(key=lambda q: ((q.get("category") or "").lower(), (q.get("name") or "").lower()))
 
-    _save_query_list(my_queries_only, runnable)
-    return runnable
+    _save_query_list(all_queries, runnable)
+    return QueryList(runnable)
 
 
-def _saved_query_list_path(my_queries_only: bool) -> Path:
+def _saved_query_list_path(all_queries: bool) -> Path:
     """Where the saved list lives: next to your saved login, normally
-    ~/.skycart/query_list_all.json (or query_list_mine.json)."""
-    file_name = "query_list_mine.json" if my_queries_only else "query_list_all.json"
+    ~/.skycart/query_list_mine.json (or query_list_all.json)."""
+    file_name = "query_list_all.json" if all_queries else "query_list_mine.json"
     return config.token_cache_path().parent / file_name
 
 
-def _save_query_list(my_queries_only: bool, queries: list) -> None:
+def _save_query_list(all_queries: bool, queries: list) -> None:
     """Save the list along with the time we got it, so we know its age later.
     Like tokens.json, only your user account can read it (chmod 600)."""
-    path = _saved_query_list_path(my_queries_only)
+    path = _saved_query_list_path(all_queries)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"saved_at": time.time(), "queries": queries}))
     path.chmod(0o600)
 
 
-def _load_saved_query_list(my_queries_only: bool) -> list | None:
+def _load_saved_query_list(all_queries: bool) -> list | None:
     """The saved list, if there is one younger than QUERY_LIST_SAVE_MINUTES.
     Otherwise None, which tells list_queries() to ask Blackbaud."""
-    path = _saved_query_list_path(my_queries_only)
+    path = _saved_query_list_path(all_queries)
     if not path.exists():
         return None
 
@@ -209,25 +227,26 @@ def _matches(query_record: dict, search_text: str) -> bool:
     return all(word in haystack for word in search_text.lower().split())
 
 
-def find_queries(search_text: str, my_queries_only: bool = False) -> list:
-    """The queries whose name or category contains every word in search_text."""
-    return [q for q in list_queries(my_queries_only) if _matches(q, search_text)]
+def find_queries(search_text: str, all_queries: bool = False) -> QueryList:
+    """The queries whose name or category contains every word in search_text.
+    Displays as a table, like list_queries()."""
+    return QueryList(q for q in list_queries(all_queries) if _matches(q, search_text))
 
 
-def show_queries(search_text: str = "", my_queries_only: bool = False) -> None:
-    """Print your queries as a readable table, grouped by category:
+def show_queries(search_text: str = "", all_queries: bool = False) -> None:
+    """Print queries as a readable table, grouped by category:
 
-        skycart.show_queries()                        # all of them
-        skycart.show_queries("trip")                  # names/categories containing "trip"
-        skycart.show_queries(my_queries_only=True)    # just the ones you made
+        skycart.show_queries()                    # the queries you made
+        skycart.show_queries("trip")              # names/categories containing "trip"
+        skycart.show_queries(all_queries=True)    # everyone's, not just yours
 
     Use the ID column to run one: skycart.query_to_dataframe(78526)
     """
-    queries = find_queries(search_text, my_queries_only) if search_text else list_queries(my_queries_only)
+    queries = find_queries(search_text, all_queries) if search_text else list_queries(all_queries)
     if not queries:
         print(f"No queries match '{search_text}'.")
         return
-    print_query_table(queries, numbered=False, max_rows=None)
+    print(query_table_text(queries, numbered=False))
     print("To run one, use its ID:  df = skycart.query_to_dataframe(ID)")
 
 
@@ -348,7 +367,7 @@ def query(query_id: int) -> list:
     you want pandas to work out which columns are numbers and dates.
     """
     reader = csv.DictReader(io.StringIO(_csv_text(run_query_csv(query_id))))
-    return list(reader)
+    return client.PrettyList(reader)  # a list that displays readably
 
 
 def _to_dataframe(csv_bytes: bytes):
@@ -384,24 +403,28 @@ def save_query(query_id: int, path) -> Path:
 # --- Picking a query from a menu ------------------------------------------
 
 
-def print_query_table(queries: list, numbered: bool = True, max_rows: int | None = MAX_ROWS_SHOWN) -> None:
-    """Print queries as a table, grouped by category with a line between each
-    group. Uses Rich, which looks nice both in a terminal and in Jupyter.
+def query_table_text(queries: list, numbered: bool = True, max_rows: int | None = MAX_ROWS_SHOWN) -> str:
+    """Lay queries out as a table, grouped by category with a line between
+    each group, and return it as text.
 
     numbered=True adds a # column for picking from a menu. max_rows stops a
     huge list from flooding the screen (None means show them all).
+
+    Rich draws the table. We have it write into a string (io.StringIO acts
+    like a file that lives in memory) instead of straight to the screen, so
+    the same table works in print(), in a terminal, and in Jupyter.
     """
     from rich.console import Console
     from rich.table import Table
 
     shown = queries if max_rows is None else queries[:max_rows]
 
-    title = "1 query" if len(queries) == 1 else f"{len(queries)} queries"
+    title = "1 query" if len(queries) == 1 else f"{len(queries):,} queries"
     table = Table(title=title, title_justify="left")
     if numbered:
-        table.add_column("#", justify="right", style="bold")
-    table.add_column("Category", style="cyan")
-    table.add_column("Name", style="bold")
+        table.add_column("#", justify="right")
+    table.add_column("Category")
+    table.add_column("Name")
     table.add_column("Records", justify="right")
     table.add_column("Last run")
     table.add_column("Made by")
@@ -433,15 +456,30 @@ def print_query_table(queries: list, numbered: bool = True, max_rows: int | None
             row.insert(0, str(number))
         table.add_row(*row)
 
-    Console().print(table)
+    # Use the terminal's width; in Jupyter there's no terminal, so use 120.
+    width = shutil.get_terminal_size(fallback=(120, 24)).columns
+    # force_jupyter=False: in a notebook, Rich would otherwise skip our string
+    # and draw straight into the notebook itself.
+    # color_system=None: plain text only, no hidden color/bold codes, so the
+    # table reads the same in a notebook, a terminal, or a log file.
+    console = Console(file=io.StringIO(), width=width, force_jupyter=False, color_system=None)
+    console.print(table)
+    text = console.file.getvalue().rstrip()
 
     if len(shown) < len(queries):
-        print(f"Showing the first {len(shown)} of {len(queries)}. Search to narrow it down.")
+        text += f"\nShowing the first {len(shown)} of {len(queries):,}. Search to narrow it down."
+    return text
 
 
-def pick_query(my_queries_only: bool = False) -> dict | None:
+def print_query_table(queries: list, numbered: bool = True, max_rows: int | None = MAX_ROWS_SHOWN) -> None:
+    print(query_table_text(queries, numbered=numbered, max_rows=max_rows))
+
+
+def pick_query(all_queries: bool = False) -> dict | None:
     """A menu for choosing a query. Returns that query's record (use its
     ["id"] to run it), or None if you cancel.
+
+    Shows the queries you made, unless you pass all_queries=True.
 
     It starts by asking what you're looking for, so you don't have to scroll
     through hundreds of queries. Then, at the prompt, you can:
@@ -453,11 +491,11 @@ def pick_query(my_queries_only: bool = False) -> dict | None:
     Questionary and pick are nicer arrow-key menus, but they need a real
     terminal and don't work inside Jupyter. Plain input() works everywhere.
     """
-    all_queries = list_queries(my_queries_only=my_queries_only)
-    print(f"You can run {len(all_queries)} queries.")
+    everything = list_queries(all_queries=all_queries)
+    print(f"You can run {len(everything):,} queries.")
 
     search_text = input("Type part of a query's name or category (or press Enter to see them all): ").strip()
-    showing = find_queries(search_text, my_queries_only) if search_text else all_queries
+    showing = find_queries(search_text, all_queries) if search_text else everything
 
     while True:
         if showing:
@@ -474,21 +512,22 @@ def pick_query(my_queries_only: bool = False) -> dict | None:
             return showing[int(answer) - 1]
 
         if answer.lower() == "all":
-            showing = all_queries
+            showing = everything
         else:
             search_text = answer
-            showing = find_queries(search_text, my_queries_only)
+            showing = find_queries(search_text, all_queries)
 
 
-def browse_queries(my_queries_only: bool = False):
+def browse_queries(all_queries: bool = False):
     """Pick a query from a menu, run it, optionally save it as a CSV, and get
     the results back as a DataFrame:
 
         df = skycart.browse_queries()
+        df = skycart.browse_queries(all_queries=True)   # everyone's queries
 
     Returns None if you cancel.
     """
-    chosen = pick_query(my_queries_only=my_queries_only)
+    chosen = pick_query(all_queries=all_queries)
     if chosen is None:
         print("No query picked.")
         return None

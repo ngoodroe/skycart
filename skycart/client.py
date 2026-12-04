@@ -16,6 +16,7 @@ no auth code needed there at all.
 """
 
 import time
+from pprint import pformat
 
 import requests
 
@@ -24,6 +25,38 @@ from . import auth, config
 # If Blackbaud answers 429 ("too many requests"), how many times we wait and
 # try again before giving up.
 MAX_RATE_LIMIT_RETRIES = 5
+
+# When a PrettyList is displayed, it shows at most this many items, so a
+# list of 5,000 records doesn't bury your notebook. (The list itself still
+# has all of them -- this is only about what's shown.)
+MAX_ITEMS_SHOWN = 50
+
+
+class PrettyList(list):
+    """A normal Python list -- you can loop over it, index it, len() it, or
+    hand it to to_dataframe() -- that displays itself in a readable way.
+
+    Why this exists: when the last line of a Jupyter cell is a list, Jupyter
+    displays it. Lists of SKY API records come out as one long jumble. So
+    functions in Skycart return a PrettyList instead, and the display is laid
+    out like pprint. One readable printout, and it's still plain data.
+
+    How it works: Python calls an object's __repr__ method whenever it needs
+    to show it (Jupyter's display, print(), the terminal). Writing our own
+    __repr__ changes how it looks, without changing what's in it.
+    """
+
+    def __repr__(self):
+        # sort_dicts=False keeps fields in the order Blackbaud sent them.
+        if len(self) <= MAX_ITEMS_SHOWN:
+            return pformat(list(self), sort_dicts=False, width=100)
+
+        shown = pformat(list(self[:MAX_ITEMS_SHOWN]), sort_dicts=False, width=100)
+        return (
+            f"{shown}\n"
+            f"... showing the first {MAX_ITEMS_SHOWN} of {len(self):,}. They're all in the list:\n"
+            f"use len() to count them, [60] to see one, or skycart.to_dataframe() for a table."
+        )
 
 
 class SkyAPIError(Exception):
@@ -80,7 +113,10 @@ def _send(method: str, url: str, **kwargs) -> requests.Response:
         if response.status_code != 429 or attempt == MAX_RATE_LIMIT_RETRIES:
             return response
 
-        time.sleep(_seconds_to_wait(response))
+        # Say so, otherwise a long wait looks like Skycart has frozen.
+        wait = _seconds_to_wait(response)
+        print(f"Blackbaud says we're going too fast. Waiting {wait:g} seconds, then continuing...", flush=True)
+        time.sleep(wait)
 
     return response
 
@@ -135,7 +171,7 @@ def post(path: str, json: dict | None = None, **kwargs):
     return _json_or_raise(request("POST", path, json=json, **kwargs))
 
 
-def get_all(path: str, params: dict | None = None, limit: int | None = None) -> list:
+def get_all(path: str, params: dict | None = None, limit: int | None = None) -> PrettyList:
     """GET a list endpoint and return ALL the records, following Blackbaud's
     paging for you.
 
@@ -149,8 +185,10 @@ def get_all(path: str, params: dict | None = None, limit: int | None = None) -> 
 
     Endpoints that aren't paged just come back as a single page, which works
     the same way.
+
+    The result is a PrettyList: a normal list that displays readably.
     """
-    records = []
+    records = PrettyList()
     url = path
 
     while url:
@@ -158,7 +196,7 @@ def get_all(path: str, params: dict | None = None, limit: int | None = None) -> 
         records.extend(page.get("value", []))
 
         if limit is not None and len(records) >= limit:
-            return records[:limit]
+            return PrettyList(records[:limit])  # slicing gives a plain list, so re-wrap it
 
         url = page.get("next_link")
         # next_link already has the query string (limit, offset, filters)

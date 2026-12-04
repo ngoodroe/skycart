@@ -40,7 +40,7 @@ from .queries import (
 )
 from .setup_wizard import setup
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     # setting up and logging in

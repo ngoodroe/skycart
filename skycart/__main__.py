@@ -4,8 +4,9 @@ package name:
     python -m skycart                     log in (same as `login`)
     python -m skycart login [--paste]     log in; --paste for Docker/remote servers
     python -m skycart setup               save your Blackbaud credentials to a .env
-    python -m skycart queries [--mine]    list the saved queries you can run
+    python -m skycart queries             list the saved queries you made
     python -m skycart queries trip        ...just the ones with "trip" in the name
+    python -m skycart queries --all       everyone's queries, not just yours
     python -m skycart query               pick a query from a menu and save it as a CSV
     python -m skycart query 80140 --out gifts.csv
                                           run query 80140 and save it, no questions
@@ -39,12 +40,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     queries_command = commands.add_parser("queries", help="list the saved queries you can run")
     queries_command.add_argument("search", nargs="?", help="only show queries with these words in the name or category")
-    queries_command.add_argument("--mine", action="store_true", help="only queries you created")
+    queries_command.add_argument("--all", action="store_true", help="everyone's queries, not just yours")
 
     query_command = commands.add_parser("query", help="run a saved query and save it as a CSV")
     query_command.add_argument("query_id", nargs="?", help="the query's ID (leave out to pick from a menu)")
     query_command.add_argument("--out", help="CSV file to save to (default: query_<ID>.csv)")
-    query_command.add_argument("--mine", action="store_true", help="menu shows only queries you created")
+    query_command.add_argument("--all", action="store_true", help="menu shows everyone's queries, not just yours")
 
     return parser
 
@@ -64,14 +65,14 @@ def main(argv: list) -> None:
         setup()
 
     elif args.command == "queries":
-        show_queries(args.search or "", my_queries_only=args.mine)
+        show_queries(args.search or "", all_queries=args.all)
 
     elif args.command == "query":
         query_id = args.query_id
         out = args.out
 
         if query_id is None:
-            chosen = pick_query(my_queries_only=args.mine)
+            chosen = pick_query(all_queries=args.all)
             if chosen is None:
                 print("No query picked.")
                 return

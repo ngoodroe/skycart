@@ -7,8 +7,6 @@ templates: when you find an endpoint you want in Blackbaud's API reference
 change the path, and add it to __init__.py.
 """
 
-from pprint import pprint
-
 from . import client
 from .client import SkyAPIError
 
@@ -86,19 +84,21 @@ def get_head_of_household(constituent_id: str):
 
 
 def search_person(search_text: str, include_non_constituents: bool = True) -> list:
-    """Search for someone and print what Blackbaud sends back, laid out so
-    it's easy to read. Made for poking around in a notebook:
+    """Search for someone. Made for poking around in a notebook:
 
-        people = skycart.search_person("Mary Branno")
+        skycart.search_person("Mary Branno")
 
     - If nothing matches, it searches again including non-constituent
       records. Pass include_non_constituents=False to skip that.
     - If exactly one person matches, it also works out their head of
       household and adds it to their record as "head_of_household".
 
-    It returns the same list it prints, so you can keep working with it,
-    like people[0]["id"]. (Saving it to a variable, like `people = ...` above,
-    also stops Jupyter from showing the results a second time.)
+    It returns the results as a PrettyList, which Jupyter displays laid out
+    like pprint. To keep working with them, save them to a variable:
+
+        people = skycart.search_person("Mary Branno")
+        people              # shows them
+        people[0]["id"]     # the first person's system record ID
     """
     results = search_constituents(search_text)
 
@@ -121,9 +121,10 @@ def search_person(search_text: str, include_non_constituents: bool = True) -> li
             # relationships to look up. Just leave head_of_household off.
             pass
 
-    print(f"{len(results)} result(s) for '{search_text}':")
-    # sort_dicts=False keeps the fields in the order Blackbaud sent them.
-    pprint(results, sort_dicts=False)
+    print(f"{len(results)} result(s) for '{search_text}'")
+    # No printing of the results themselves here: returning them is enough.
+    # Jupyter shows a cell's last value for you, so printing too would show
+    # everything twice.
     return results
 
 
@@ -153,7 +154,7 @@ def get_prospect_statuses(constituent_ids: list) -> list:
     Constituents with no prospect status get a row with status None instead of
     stopping the whole loop. Pass the result to skycart.to_dataframe().
     """
-    results = []
+    results = client.PrettyList()
     for constituent_id in constituent_ids:
         try:
             results.append(get_prospect_status(constituent_id))
