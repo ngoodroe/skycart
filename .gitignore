@@ -15,3 +15,7 @@ dist/
 # Jupyter / macOS clutter
 .ipynb_checkpoints/
 .DS_Store
+
+# Scratch notebooks for trying ideas out. The leading / means "only in the
+# top folder", so the real examples in examples/ are still tracked.
+/*.ipynb

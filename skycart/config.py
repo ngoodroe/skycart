@@ -13,6 +13,16 @@ lives in. That's fine when skycart/ sits inside your project, but once Skycart
 is pip-installed it lives deep inside your Python install (site-packages), and
 your project's .env would never be found.
 
+The backup .env in your home folder
+-----------------------------------
+After that, we also load ~/.skycart/.env (the file `skycart.setup()` writes).
+load_dotenv never overwrites a value that's already set, so a project .env
+always wins, and the home-folder one fills in whatever is still missing.
+
+That backup is what makes scheduled jobs (cron) work: cron runs your script
+from your home folder, not your project folder, so it would never find the
+project's .env -- but ~/.skycart/.env is always in the same place.
+
 Reading credentials lazily
 --------------------------
 The credentials below are small functions, not plain variables. That way
@@ -26,7 +36,14 @@ from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
 
+
+def user_env_path() -> Path:
+    """The home-folder .env that skycart.setup() writes: ~/.skycart/.env"""
+    return Path.home() / ".skycart" / ".env"
+
+
 load_dotenv(find_dotenv(usecwd=True))
+load_dotenv(user_env_path())
 
 
 def require_env(name: str) -> str:
@@ -40,9 +57,10 @@ def require_env(name: str) -> str:
     if not value:
         raise RuntimeError(
             f"Missing required environment variable: {name}. "
-            "Copy .env.example to a file named .env (in your project folder) and "
-            "fill in your Blackbaud SKY API credentials from the developer dashboard: "
-            "https://developer.blackbaud.com/skyapi/apps"
+            "Run skycart.setup() (or `python -m skycart setup` in a terminal) to "
+            "enter your Blackbaud SKY API credentials, or copy .env.example to a "
+            "file named .env in your project folder and fill it in. The values come "
+            "from the developer dashboard: https://developer.blackbaud.com/skyapi/apps"
         )
     return value
 

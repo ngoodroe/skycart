@@ -20,7 +20,7 @@ skycart.get_prospect_status("280")
 #  'start': '2026-03-02T00:00:00', 'days_elapsed': 224, 'comments': None}
 ```
 
-It's deliberately small (four short files) and commented so you can read
+It's deliberately small (a handful of short files) and commented so you can read
 exactly what it does with your credentials before you run it.
 
 ---
@@ -63,7 +63,21 @@ Applications*.
 
 ## 3. Configure
 
-Create a file named `.env` in the folder you'll run your notebook from (or any
+The easy way: let Skycart ask you for them.
+
+```python
+import skycart
+skycart.setup()
+```
+
+Or from a terminal: `python -m skycart setup`
+
+The secrets are typed at a hidden prompt, so they never end up in your
+notebook. Skycart saves them to `~/.skycart/.env`, in your home folder and
+outside every project, so they can't be committed to git by accident. Only
+your user account can read that file.
+
+**Or by hand:** create a file named `.env` in the folder you'll run your notebook from (or any
 folder above it):
 
 ```
@@ -76,6 +90,9 @@ BB_REDIRECT_URI=http://localhost:8765/callback
 There's a copy of this in [`.env.example`](.env.example). `BB_REDIRECT_URI` is
 optional if you're using the default port.
 
+If both exist, the project `.env` wins, and `~/.skycart/.env` fills in
+anything it's missing.
+
 **Never commit `.env` to git.** Add it to your `.gitignore`.
 
 ## 4. Log in (one time)
@@ -85,7 +102,7 @@ import skycart
 skycart.login()
 ```
 
-Or from a terminal: `python -m skycart`
+Or from a terminal: `python -m skycart login` (plain `python -m skycart` works too)
 
 This opens your browser to Blackbaud's approval screen. Approve it and
 Blackbaud redirects back to a tiny web server Skycart runs for a moment on your
@@ -150,11 +167,13 @@ Nested fields are flattened into columns. For example, `address.city`.
 | Function | What it gets you |
 | --- | --- |
 | `skycart.get_constituent(id)` | One constituent record |
-| `skycart.search_constituents(text)` | Search by name, email, or lookup ID |
+| `skycart.search_constituents(text)` | Search by name, email, or lookup ID. Add `include_non_constituents=True` to search non-constituent records too |
+| `skycart.lookup_person(text)` | Search and print a friendly summary: head of household if there's one match, alumni class years if there are several. If nothing matches, it searches non-constituents (turn that off with `include_non_constituents=False`) |
+| `skycart.get_relationships(id)` | Everyone a constituent is related to |
+| `skycart.get_head_of_household(id)` | `(is_hoh, hoh_id, hoh_name)`: who heads this constituent's household |
 | `skycart.get_prospect_status(id)` | Current prospect status and **days in status** |
 | `skycart.get_prospect_statuses(ids)` | The same for a whole list (one call each) |
 | `skycart.get_fundraiser_assignments(id)` | A gift officer's assigned portfolio |
-| `skycart.query(id)` | *Coming soon:* run a saved RE query |
 
 Putting them together, here's a portfolio sorted by who's been stuck the
 longest:
@@ -169,6 +188,108 @@ statuses.sort_values("days_elapsed", ascending=False)
 
 There's a runnable version in
 [`examples/quickstart.ipynb`](examples/quickstart.ipynb).
+
+### Finding people
+
+`lookup_person()` is for poking around in a notebook. It prints what it finds:
+
+```python
+skycart.lookup_person("Mary Branno")
+# I found Mary Branno
+#  Their bio_id: 12345
+# Is Mary Branno the head of household? No
+# Their head of household is John Branno (ID: 199920)
+```
+
+It also returns the matching records, so you can keep working with them. When
+you just want the data without the printing, use the pieces it's built from:
+
+```python
+people = skycart.search_constituents("Branno", include_non_constituents=True)
+
+is_hoh, hoh_id, hoh_name = skycart.get_head_of_household(people[0]["id"])
+if not is_hoh:
+    print(f"Head of household: {hoh_name} ({hoh_id})")
+```
+
+### Saved queries
+
+Run any saved Raiser's Edge NXT query you have permission to run:
+
+```python
+skycart.list_queries()                      # what you can run (my_queries_only=True for yours)
+skycart.query_to_dataframe(80140)           # run one -> pandas DataFrame
+skycart.save_query(80140, "gifts.csv")      # run one -> CSV file
+skycart.query(80140)                        # run one -> list of dicts, no pandas needed
+```
+
+Or pick from a menu. Type a number to choose, or words to filter by name:
+
+```python
+df = skycart.browse_queries()   # pick, run, optionally save a CSV, get a DataFrame
+q = skycart.pick_query()        # just pick; returns the query's record
+```
+
+Blackbaud runs queries as a background job, so Skycart starts the job, checks
+on it until it's finished, and then downloads the results. Big queries can
+take a few minutes. It tells you what it's doing as it goes:
+
+```
+[2026-12-04 10:06:00] Starting query 80140...
+[2026-12-04 10:06:01] Blackbaud accepted it. Job ID: 410eeb4d-945f-...
+[2026-12-04 10:06:03] Query is Pending... checking again in 2 seconds
+[2026-12-04 10:06:07] Query finished in 6 seconds: 2621 rows (AthleticGifts.csv)
+[2026-12-04 10:06:07] Downloading the results file...
+[2026-12-04 10:06:08] Downloaded 293 KB
+[2026-12-04 10:06:08] Saved to /Users/you/exports/gifts.csv
+```
+
+It checks quickly at first, then every 30 seconds for long-running queries.
+To turn the messages off (errors still show):
+
+```python
+skycart.queries.SHOW_PROGRESS = False
+```
+
+### From a terminal, or on a schedule
+
+```bash
+python -m skycart queries                        # list them
+python -m skycart query                          # pick one from a menu, save as CSV
+python -m skycart query 80140 --out gifts.csv    # no questions asked
+```
+
+The last one is meant for scheduled jobs. Here's a cron entry that saves a
+query every weekday at 6am (`crontab -e` to edit yours):
+
+```
+0 6 * * 1-5  /path/to/your/venv/bin/python -m skycart query 80140 --out /path/to/exports/gifts.csv >> /path/to/skycart.log 2>&1
+```
+
+Or from your own script, which is the better fit if you need to do more with
+the data afterwards:
+
+```python
+import skycart
+df = skycart.query_to_dataframe(80140)
+# ...clean it up, save it, load it into a database...
+```
+
+Things to know for scheduled jobs:
+
+- **Use full paths.** cron runs from your home folder, not your project. It
+  won't find a project `.env`, which is a good reason to use `skycart.setup()`:
+  `~/.skycart/.env` is found from anywhere.
+- **Log in once by hand first** (`python -m skycart login`) as the same user
+  the job runs as. After that, Skycart refreshes the login by itself. Blackbaud's
+  saved logins do eventually expire if they go unused for a long time. If that
+  happens the job fails with a message telling you to log in again.
+- **On a server with no browser**, use `python -m skycart login --paste`, or
+  log in on your own computer and copy `~/.skycart/tokens.json` over (keep it
+  private).
+- **Run one job at a time.** Blackbaud swaps in a new refresh token each time
+  the login is refreshed, so two jobs refreshing at the same moment can trip
+  over each other.
 
 ### Rate limits
 
@@ -195,10 +316,13 @@ You never need to think about tokens or headers. `client.get` handles them.
 
 ```
 skycart/
-  config.py     reads .env, knows Blackbaud's URLs and where the login is saved
-  auth.py       the OAuth2 login, saving tokens, refreshing them when they expire
-  client.py     get / post / get_all / to_dataframe, plus retries for 401 and 429
-  endpoints.py  small named helpers for specific endpoints
+  config.py        reads .env, knows Blackbaud's URLs and where the login is saved
+  auth.py          the OAuth2 login, saving tokens, refreshing them when they expire
+  client.py        get / post / get_all / to_dataframe, plus retries for 401 and 429
+  endpoints.py     small named helpers: constituents, search, relationships, prospects
+  queries.py       run saved RE queries, list them, pick one from a menu
+  setup_wizard.py  skycart.setup(): asks for your credentials, writes the .env
+  __main__.py      the `python -m skycart ...` terminal commands
 ```
 
 ## Working on Skycart itself

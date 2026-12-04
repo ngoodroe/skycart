@@ -15,6 +15,8 @@ import requests
 import skycart
 from skycart import auth, client
 
+# The fake_credentials fixture every test uses lives in conftest.py.
+
 
 def make_response(status_code: int, body=None, headers=None) -> requests.Response:
     """Build a real requests.Response object without making a network call."""
@@ -37,15 +39,6 @@ class FakeSkyAPI:
     def __call__(self, method, url, headers=None, **kwargs):
         self.calls.append({"method": method, "url": url, "headers": headers, **kwargs})
         return self.responses.pop(0)
-
-
-@pytest.fixture(autouse=True)
-def fake_credentials(monkeypatch):
-    """Every test gets a pretend token and subscription key, so nothing tries
-    to read a real .env or token file."""
-    monkeypatch.setenv("BB_SUBSCRIPTION_KEY", "test-subscription-key")
-    monkeypatch.setattr(auth, "get_valid_access_token", lambda: "test-access-token")
-    monkeypatch.setattr(client.time, "sleep", lambda seconds: None)  # don't actually wait
 
 
 def test_get_returns_json_and_sends_auth_headers(monkeypatch):

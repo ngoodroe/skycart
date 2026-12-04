@@ -13,7 +13,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "skycart"
-version = "0.1.0"
+version = "0.2.0"
 description = "A small Python client for Blackbaud's Raiser's Edge NXT SKY API, built for Jupyter notebooks."
 readme = "README.md"
 authors = [{ name = "Nathan Goodroe" }]
@@ -22,6 +22,7 @@ requires-python = ">=3.10"
 dependencies = [
     "requests",
     "python-dotenv",
+    "rich",  # the query menu's tables (works in terminals and Jupyter)
 ]
 keywords = ["blackbaud", "raisers edge", "sky api", "nonprofit", "jupyter"]
 
