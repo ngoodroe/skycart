@@ -401,12 +401,17 @@ pip install -e ".[dev]"   # -e: your edits take effect without reinstalling
 pytest                    # offline tests, no Blackbaud account needed
 ```
 
-## Real-world example
+## Real-world examples
 
 [Job Checker](https://github.com/ngoodroe/bbdevdays-2026-job-checker), my
 BBDevDays 2026 project, reads constituent employment data from the SKY API and
 checks it against the public web using small AI models that run entirely on
 your own computer.
+
+[Sky Researcher](https://github.com/ngoodroe/sky-researcher) (experimental) is
+a command-line chat for looking people up in Raiser's Edge. A small local AI
+model uses Skycart to find their emails, relationships, jobs, and prospect
+status.
 
 ---
 
