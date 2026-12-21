@@ -196,28 +196,28 @@ There's a runnable version in
 `search_person()` is for poking around in a notebook:
 
 ```python
-skycart.search_person("Mary Branno")
+skycart.search_person("Jane Doe")
 ```
 ```
-1 result(s) for 'Mary Branno'
+1 result(s) for 'Jane Doe'
 [{'id': '199919',
-  'name': 'Mary Branno',
+  'name': 'Jane Doe',
   'lookup_id': '12345',
   ...
-  'head_of_household': {'is_head_of_household': False, 'id': '199920', 'name': 'John Branno'}}]
+  'head_of_household': {'is_head_of_household': False, 'id': '199920', 'name': 'John Doe'}}]
 ```
 
 - With exactly one match, it adds `head_of_household` to their record.
 - If nothing matches, it searches non-constituents too. Turn that off with
   `include_non_constituents=False`.
 - To keep working with the results, save them to a variable:
-  `people = skycart.search_person("Mary Branno")`. Then `people` on its own
+  `people = skycart.search_person("Jane Doe")`. Then `people` on its own
   line shows them again, and `people[0]["id"]` gets the first person's ID.
 
 The pieces it's built from work on their own too:
 
 ```python
-people = skycart.search_constituents("Branno", include_non_constituents=True)
+people = skycart.search_constituents("Doe", include_non_constituents=True)
 
 is_hoh, hoh_id, hoh_name = skycart.get_head_of_household(people[0]["id"])
 if not is_hoh:

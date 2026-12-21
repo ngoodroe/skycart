@@ -36,11 +36,11 @@ def fake_api(monkeypatch):
 def test_search_only_includes_non_constituents_when_asked(fake_api):
     fake = fake_api([make_response(200, {"value": []}), make_response(200, {"value": []})])
 
-    skycart.search_constituents("Mary Branno")
-    skycart.search_constituents("Mary Branno", include_non_constituents=True)
+    skycart.search_constituents("Jane Doe")
+    skycart.search_constituents("Jane Doe", include_non_constituents=True)
 
-    assert fake.calls[0]["params"] == {"search_text": "Mary Branno"}
-    assert fake.calls[1]["params"] == {"search_text": "Mary Branno", "include_non_constituents": "true"}
+    assert fake.calls[0]["params"] == {"search_text": "Jane Doe"}
+    assert fake.calls[1]["params"] == {"search_text": "Jane Doe", "include_non_constituents": "true"}
 
 
 def test_head_of_household_is_the_spouse_when_not_marked(fake_api):

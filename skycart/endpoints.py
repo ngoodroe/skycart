@@ -44,7 +44,7 @@ def get_relationships(constituent_id: str) -> list:
 
         {
           "relation_id": "199920",      # the OTHER person's constituent ID
-          "name": "Mary Branno",
+          "name": "Jane Doe",
           "type": "Spouse",
           "is_spouse": True,
           "is_constituent_head_of_household": False,
@@ -86,7 +86,7 @@ def get_head_of_household(constituent_id: str):
 def search_person(search_text: str, include_non_constituents: bool = True) -> list:
     """Search for someone. Made for poking around in a notebook:
 
-        skycart.search_person("Mary Branno")
+        skycart.search_person("Jane Doe")
 
     - If nothing matches, it searches again including non-constituent
       records. Pass include_non_constituents=False to skip that.
@@ -96,7 +96,7 @@ def search_person(search_text: str, include_non_constituents: bool = True) -> li
     It returns the results as a PrettyList, which Jupyter displays laid out
     like pprint. To keep working with them, save them to a variable:
 
-        people = skycart.search_person("Mary Branno")
+        people = skycart.search_person("Jane Doe")
         people              # shows them
         people[0]["id"]     # the first person's system record ID
     """
