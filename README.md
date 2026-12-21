@@ -365,6 +365,21 @@ hundred constituents just runs a little slower instead of crashing. It prints
 so a pause doesn't look like a freeze. Keep an
 eye on your daily quota for big loops.
 
+### Practicing against a mock API
+
+[Sky Mock](https://github.com/ngoodroe/sky-mock) is a pretend SKY API you run
+on your own computer, with a made-up organization's data in it. Point Skycart
+at it to try things without touching your real database or your API quota:
+
+```bash
+export SKYCART_API_URL=http://localhost:8000      # Windows: set SKYCART_API_URL=...
+```
+
+(or put `SKYCART_API_URL=http://localhost:8000` in your `.env`). While it's
+set, every call goes there instead of Blackbaud, no login is needed, and
+Skycart never sends your real login or subscription key. It prints a notice
+once so you always know. Unset it to go back to the real API.
+
 ## 6. Add your own endpoint helpers
 
 Every named helper in [`skycart/endpoints.py`](skycart/endpoints.py) is a few

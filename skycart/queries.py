@@ -185,8 +185,13 @@ def list_queries(all_queries: bool = False, refresh: bool = False) -> QueryList:
 
 def _saved_query_list_path(all_queries: bool) -> Path:
     """Where the saved list lives: next to your saved login, normally
-    ~/.skycart/query_list_mine.json (or query_list_all.json)."""
+    ~/.skycart/query_list_mine.json (or query_list_all.json).
+
+    A mock API (SKYCART_API_URL) gets its own files, so its pretend queries
+    never show up when you switch back to your real Raiser's Edge."""
     file_name = "query_list_all.json" if all_queries else "query_list_mine.json"
+    if config.mock_api_url():
+        file_name = "mock_" + file_name
     return config.token_cache_path().parent / file_name
 
 

@@ -104,3 +104,21 @@ TOKEN_URL = "https://oauth2.sky.blackbaud.com/token"
 
 # Base URL for actual SKY API resource calls (constituents, gifts, queries, etc).
 SKY_API_BASE_URL = "https://api.sky.blackbaud.com"
+
+
+def mock_api_url() -> str | None:
+    """The address of a pretend SKY API to use instead of Blackbaud's, if
+    SKYCART_API_URL is set. For example, Sky Mock on your own computer:
+
+        SKYCART_API_URL=http://localhost:8000
+
+    While it's set, Skycart never sends your real login or subscription key
+    (see client._headers), so pointing it at the wrong address can't leak
+    them. Unset it to go back to the real API.
+    """
+    return os.environ.get("SKYCART_API_URL") or None
+
+
+def api_base_url() -> str:
+    """Where API calls go: the mock if SKYCART_API_URL is set, otherwise Blackbaud."""
+    return (mock_api_url() or SKY_API_BASE_URL).rstrip("/")

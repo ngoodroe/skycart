@@ -78,7 +78,21 @@ class SkyAPIError(Exception):
         super().__init__(message)
 
 
+_told_about_mock = False
+
+
 def _headers() -> dict:
+    mock_url = config.mock_api_url()
+    if mock_url:
+        # Pointed at a pretend API: send obviously fake credentials, never
+        # the real ones, and say so once so you can't forget which you're on.
+        global _told_about_mock
+        if not _told_about_mock:
+            print(f"🧪 Skycart is using a mock SKY API at {mock_url} (SKYCART_API_URL is set). "
+                  "Nothing goes to Blackbaud.", flush=True)
+            _told_about_mock = True
+        return {"Authorization": "Bearer mock-token", "Bb-Api-Subscription-Key": "mock-key"}
+
     return {
         "Authorization": f"Bearer {auth.get_valid_access_token()}",
         "Bb-Api-Subscription-Key": config.subscription_key(),
@@ -90,7 +104,7 @@ def _full_url(path: str) -> str:
     URL. Paging links (next_link) come back from Blackbaud as full URLs."""
     if path.startswith("http://") or path.startswith("https://"):
         return path
-    return f"{config.SKY_API_BASE_URL}{path}"
+    return f"{config.api_base_url()}{path}"
 
 
 def _seconds_to_wait(response: requests.Response) -> float:
@@ -135,7 +149,7 @@ def request(method: str, path: str, **kwargs) -> requests.Response:
     url = _full_url(path)
     response = _send(method, url, **kwargs)
 
-    if response.status_code == 401:
+    if response.status_code == 401 and not config.mock_api_url():
         tokens = auth.load_tokens()
         if tokens is not None:
             tokens = auth.refresh_access_token(tokens["refresh_token"])

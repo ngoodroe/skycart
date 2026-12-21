@@ -144,3 +144,35 @@ def test_missing_credentials_give_a_helpful_message(monkeypatch):
     monkeypatch.delenv("BB_CLIENT_ID", raising=False)
     with pytest.raises(RuntimeError, match="BB_CLIENT_ID"):
         skycart.config.client_id()
+
+
+# --- Pointing at a mock API (SKYCART_API_URL) --------------------------------
+
+
+def test_mock_url_changes_where_calls_go(monkeypatch):
+    monkeypatch.setenv("SKYCART_API_URL", "http://localhost:8000/")
+    fake = FakeSkyAPI([make_response(200, {"id": "280"})])
+    monkeypatch.setattr(client.requests, "request", fake)
+
+    skycart.get("/constituent/v1/constituents/280")
+
+    assert fake.calls[0]["url"] == "http://localhost:8000/constituent/v1/constituents/280"
+
+
+def test_mock_mode_never_sends_real_credentials(monkeypatch):
+    """The safety promise: with SKYCART_API_URL set, Skycart doesn't even
+    look up your real token, so it can't send it anywhere."""
+    monkeypatch.setenv("SKYCART_API_URL", "http://localhost:8000")
+
+    def must_not_be_called():
+        raise AssertionError("Looked up the real token while pointed at a mock")
+
+    monkeypatch.setattr(auth, "get_valid_access_token", must_not_be_called)
+    fake = FakeSkyAPI([make_response(200, {"id": "280"})])
+    monkeypatch.setattr(client.requests, "request", fake)
+
+    skycart.get("/constituent/v1/constituents/280")
+
+    headers = fake.calls[0]["headers"]
+    assert headers["Authorization"] == "Bearer mock-token"
+    assert headers["Bb-Api-Subscription-Key"] == "mock-key"
